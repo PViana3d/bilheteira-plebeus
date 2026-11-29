@@ -126,6 +126,32 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance;letter-spacing:
 .seat.is-booked,.seat.is-in{color:var(--velvet-ink)}
 .seat.is-sel{color:var(--bg)}
 .legend .seat{font-size:0}
+.seat{font-size:calc(var(--seat) * .37)}
+.maptools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.maptools .seg button{padding:5px 10px}
+.switch{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;user-select:none}
+.switch input{width:34px;height:20px;appearance:none;-webkit-appearance:none;border-radius:10px;background:var(--seat-line);position:relative;cursor:pointer;margin:0;transition:background .15s}
+.switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--surface);transition:left .15s}
+.switch input:checked{background:var(--velvet)}
+.switch input:checked::after{left:16px}
+.nrow{display:none;align-items:flex-start;justify-content:center;gap:3px;margin:-1px 0 3px}
+.map.names .nrow{display:flex}
+.nslot{width:var(--seat);flex:none}
+.nlab{flex:none;min-width:0;height:calc(var(--seat) * .62);display:flex;align-items:center;padding:0 4px;border-radius:3px;border-left:3px solid var(--bc);background:color-mix(in srgb,var(--bc) 16%,var(--surface));color:var(--ink);font:600 calc(var(--seat) * .34)/1 var(--f-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;box-sizing:border-box}
+.nlab.solo{justify-content:center;padding:0 2px;border-left-width:2px;font-weight:700}
+.nlab.in{background:color-mix(in srgb,var(--ok) 16%,var(--surface));border-left-color:var(--ok)}
+.map.names .seat.is-booked{background:var(--bc);border-color:var(--bc);color:#fff;font-weight:700;letter-spacing:-.02em}
+.map.names .seat.is-in{color:#fff;font-weight:700}
+.map.names .seat.is-booked::after,.map.names .seat.is-in::after{display:none}
+.rowlist{display:flex;flex-direction:column;font-size:13px}
+.rowlist .rz{margin:8px 0 2px}
+.rowlist .rz:first-child{margin-top:0}
+.rowlist .rr{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.rowlist .rr b{font-family:var(--f-mono)}
+.rowlist .ri{display:flex;flex-wrap:wrap;gap:4px 10px}
+.rowlist .ri span{white-space:nowrap}
+.rowlist .ri i{font-style:normal;font-family:var(--f-mono);color:var(--muted);font-size:12px}
+.rowlist .dotc{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--bc);margin-right:4px;vertical-align:baseline}
 .seat:hover{transform:translateY(-1px)}
 .seat.t-acc{border-color:var(--acc);border-width:2px}
 .seat.t-acc::after{content:"";position:absolute;left:50%;bottom:2px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--acc)}
@@ -325,6 +351,7 @@ details.histbox summary{cursor:pointer;font-weight:600;font-size:13px}
     <div class="card" id="mapCard">
       <div class="toolbar">
         <div class="row-btns" id="modeBar"></div>
+        <div class="maptools" id="mapTools"></div>
         <div class="legend">
           <span><i class="seat"></i>Livre</span>
           <span><i class="seat is-sel"></i>Selecionado</span>
@@ -339,6 +366,7 @@ details.histbox summary{cursor:pointer;font-weight:600;font-size:13px}
       <p class="small muted" id="mapHint" style="margin:0"></p>
       <div id="seatInfo" class="seatinfo" hidden></div>
     </div>
+    <div class="card" id="rowListCard" hidden></div>
   </section>
 
   <aside class="panel">
@@ -672,6 +700,8 @@ const S = {
   unsubL: null, logo: null, ticketIndex: new Map(),
   payments: [], expenses: [], waitlist: [], audit: [], waitForm: null, seatInfo: null, dlEdit: null, unsubF: null, cash: { open: null, payments: [] }, payForm: null, expForm: null, refundMethod: "dinheiro", scanInput: "", scan: null, scanLog: [], tk: null
 };
+S.names = false; S.zoom = 2;
+try { S.names = localStorage.getItem("bp-names") === "1"; const z = parseInt(localStorage.getItem("bp-zoom"), 10); if (z >= 0 && z <= 5) S.zoom = z; } catch (e) {}
 try { const last = localStorage.getItem("bp-event"); if (last) S.eventId = last; } catch (e) {}
 
 const curEvent = () => S.events.find(e => e.id === S.eventId) || null;
@@ -830,12 +860,13 @@ function renderMapIfNeeded() {
     z.rowsArr.forEach(r => {
       const cells = r.slots.map(n => n == null ? `<span class="gap"></span>`
         : `<button type="button" class="seat" data-seat="${z.id}-${r.label}-${n}" aria-label="${esc(z.name)} fila ${r.label} lugar ${n}">${pad(n)}</button>`).join("");
-      html += `<div class="srow"><span class="rl">${esc(r.label)}</span>${cells}<span class="rl">${esc(r.label)}</span></div>`;
+      html += `<div class="srow"><span class="rl">${esc(r.label)}</span>${cells}<span class="rl">${esc(r.label)}</span></div><div class="nrow" data-nrow="${esc(z.id)}|${esc(r.label)}"></div>`;
     });
   });
   $("map").innerHTML = html;
 }
 function updateSeats() {
+  assignColors();
   const blocked = blockedSet(), owners = S.seatOwner, focusB = S.focus && S.bookings.find(b => b.id === S.focus);
   const focusSeats = new Set(focusB ? focusB.seats : []);
   const re = S.reassign, reSeats = re ? re.seats : null;
@@ -852,10 +883,118 @@ function updateSeats() {
     if (focusSeats.has(id) && !re) cls += " is-hl";
     if (owner && canFinance() && isLate(owner)) cls += " is-late";
     if (el.className !== cls) el.className = cls;
+    const txt = S.names && owner && !(re && reSeats.has(id)) ? initials(owner.name) : pad((S.layout.idx.get(id) || {}).n || "");
+    if (el.textContent !== txt) el.textContent = txt;
+    const bc = S.names && owner ? bookingColor(owner.id) : "";
+    if (el.style.getPropertyValue("--bc") !== bc) { if (bc) el.style.setProperty("--bc", bc); else el.style.removeProperty("--bc"); }
     const title = `${seatName(id)}${t !== "normal" ? " (" + TYPE_NAMES[t] + ")" : ""} · ${state}`;
     if (el.title !== title) el.title = title;
   });
+  renderNames();
 }
+
+/* ---------- Names on the seat plan ---------- */
+const ZOOMS = [20, 24, 27, 32, 38, 46];
+/* Contrasting hues in sequence (no greens: green means "entered"). */
+const HUES = [345, 215, 35, 280, 195, 15, 250, 320, 50, 230, 300, 5];
+function hashStr(x) { let h = 2166136261 >>> 0; for (const ch of String(x)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; }
+/* Colours follow the order of bookings in the hall, so neighbouring groups never share a colour. */
+function assignColors() {
+  const order = S.bookings.slice().sort((a, b) => firstPos(a) - firstPos(b));
+  const key = order.map(b => b.id).join(",");
+  if (S.colorKey === key) return;
+  S.colorKey = key; S.colorIdx = new Map(order.map((b, i) => [b.id, i % HUES.length]));
+}
+const bookingHue = (id) => HUES[(S.colorIdx && S.colorIdx.has(id)) ? S.colorIdx.get(id) : hashStr(id) % HUES.length];
+const bookingColor = (id) => `hsl(${bookingHue(id)} 52% 42%)`;
+function initials(name) {
+  const w = String(name || "").replace(/\(.*?\)/g, " ").split(/\s+/).filter(x => x && /[\p{L}\d]/u.test(x) && !/^(da|de|do|das|dos|e)$/i.test(x));
+  if (!w.length) return "?";
+  return ((w[0][0] || "") + (w.length > 1 ? w[w.length - 1][0] : (w[0][1] || ""))).toUpperCase();
+}
+function shortName(name) {
+  const w = String(name || "").replace(/\(.*?\)/g, " ").trim().split(/\s+/).filter(Boolean);
+  return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : (w[0] || "");
+}
+/* Groups of physically adjacent seats of the same booking in one row. */
+function rowRuns(z, r) {
+  const runs = []; let cur = null;
+  r.slots.forEach((n, pos) => {
+    const id = n == null ? null : `${z.id}-${r.label}-${n}`, b = id && S.seatOwner.get(id);
+    if (b && cur && cur.bid === b && cur.end === pos - 1) { cur.ids.push(id); cur.end = pos; return; }
+    if (cur) runs.push(cur);
+    cur = b ? { bid: b, start: pos, end: pos, ids: [id] } : null;
+  });
+  if (cur) runs.push(cur);
+  return runs;
+}
+function renderNames() {
+  const map = $("map"); if (!map) return;
+  map.classList.toggle("names", !!S.names);
+  map.style.setProperty("--seat", ZOOMS[S.zoom] + "px");
+  renderMapTools();
+  if (!S.names || !curEvent()) { const c = $("rowListCard"); if (c) c.hidden = true; return; }
+  S.layout.zones.forEach(z => z.rowsArr.forEach(r => {
+    const el = map.querySelector(`[data-nrow="${CSS.escape(z.id + "|" + r.label)}"]`); if (!el) return;
+    const runs = rowRuns(z, r), byStart = new Map(runs.map(x => [x.start, x]));
+    let html = `<span class="rl"></span>`, pos = 0;
+    while (pos < r.slots.length) {
+      const run = byStart.get(pos);
+      if (run) {
+        const b = S.bookings.find(x => x.id === run.bid), n = run.ids.length, allIn = b && run.ids.every(id => seatIn(b, id));
+        const label = n >= 3 ? b.name : n === 2 ? shortName(b.name) : initials(b.name);
+        html += `<span class="nlab ${n === 1 ? "solo" : ""} ${allIn ? "in" : ""}" style="--bc:${bookingColor(run.bid)};width:calc(var(--seat) * ${n} + ${3 * (n - 1)}px)" data-nseat="${esc(run.ids[0])}" title="${esc(b.name)} · ${esc(formatSeats(b.seats || []))}${allIn ? " · entrou" : ""}">${esc(label)}</span>`;
+        pos = run.end + 1;
+      } else { html += `<span class="nslot"></span>`; pos++; }
+    }
+    html += `<span class="rl"></span>`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }));
+  renderRowList();
+}
+function rowListData() {
+  const out = [];
+  S.layout.zones.forEach(z => {
+    const rows = [];
+    z.rowsArr.forEach(r => {
+      const items = [];
+      rowRuns(z, r).forEach(run => { const b = S.bookings.find(x => x.id === run.bid); const ns = run.ids.map(id => S.layout.idx.get(id).n);
+        const txt = ns.length > 2 ? `${pad(ns[0])}…${pad(ns[ns.length - 1])} (${ns.length})` : ns.map(pad).join(", "), allIn = run.ids.every(id => seatIn(b, id));
+        const prev = items.find(x => x.b.id === b.id);
+        if (prev) { prev.ids.push(...run.ids); prev.seats += " · " + txt; prev.allIn = prev.allIn && allIn; }
+        else items.push({ b, ids: run.ids.slice(), seats: txt, allIn }); });
+      if (items.length) rows.push({ label: r.label, items });
+    });
+    out.push({ zone: z, rows });
+  });
+  return out;
+}
+function renderRowList() {
+  const card = $("rowListCard"); if (!card) return;
+  const data = rowListData(), total = data.reduce((a, z) => a + z.rows.length, 0);
+  card.hidden = false;
+  card.innerHTML = `<div class="card-head"><h3>Lista por fila</h3><span class="small muted">${S.bookings.length} reserva${S.bookings.length === 1 ? "" : "s"}</span></div>
+    ${total ? `<div class="rowlist">${data.filter(z => z.rows.length).map(z => `<div class="label rz">${esc(z.zone.name)}</div>${z.rows.map(r => `<div class="rr"><b>${esc(r.label)}</b><div class="ri">${r.items.map(it => `<span><span class="dotc" style="--bc:${bookingColor(it.b.id)}"></span>${esc(it.b.name)} <i>${it.seats}${it.allIn ? " ✓" : ""}</i></span>`).join("")}</div></div>`).join("")}`).join("")}</div>` : `<div class="empty">Ainda não há lugares reservados.</div>`}`;
+}
+function renderMapTools() {
+  const t = $("mapTools"); if (!t) return;
+  const html = `<label class="switch" for="namesToggle"><input type="checkbox" id="namesToggle" ${S.names ? "checked" : ""}> Mostrar nomes</label>
+    <div class="seg" role="group" aria-label="Tamanho da planta"><button type="button" data-zoom="-1" aria-label="Diminuir planta" ${S.zoom <= 0 ? "disabled" : ""}>−</button><button type="button" data-zoom="1" aria-label="Aumentar planta" ${S.zoom >= ZOOMS.length - 1 ? "disabled" : ""}>+</button></div>
+    ${curEvent() ? `<button class="btn ghost sm" type="button" data-act="plan-pdf">Planta PDF</button>` : ""}`;
+  if (t.dataset.k !== html) { t.innerHTML = html; t.dataset.k = html; }
+}
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "namesToggle") return;
+  S.names = e.target.checked; if (S.names && S.zoom < 3) S.zoom = 3;
+  try { localStorage.setItem("bp-names", S.names ? "1" : "0"); localStorage.setItem("bp-zoom", String(S.zoom)); } catch (x) {}
+  updateSeats();
+});
+document.addEventListener("click", (e) => {
+  const z = e.target.closest("[data-zoom]");
+  if (z) { S.zoom = Math.max(0, Math.min(ZOOMS.length - 1, S.zoom + (+z.dataset.zoom))); try { localStorage.setItem("bp-zoom", String(S.zoom)); } catch (x) {} renderNames(); return; }
+  const l = e.target.closest("[data-nseat]");
+  if (l) { const seat = $("map").querySelector(`[data-seat="${CSS.escape(l.dataset.nseat)}"]`); if (seat) seat.click(); }
+});
 
 /* ---------- Auto allocation ---------- */
 function segmentsFor(type, zonePref, exclude) {
@@ -1334,6 +1473,7 @@ document.addEventListener("click", async (e) => {
     case "fin-exp-pay": exportEventPayments(); break;
     case "fin-exp-sum": exportEventSummary(); break;
     case "fin-pdf": eventPdf(btn); break;
+    case "plan-pdf": planPdf(btn); break;
     case "x-add": { const xf = S.expForm || {}; const c = parseEur(xf.amount); const desc = (xf.description || "").trim();
       if (!desc) { toast("Escreva a descrição da despesa."); return; }
       if (!isFinite(c) || c <= 0) { toast("Indique o valor da despesa."); return; }
@@ -1960,6 +2100,87 @@ function waitPanel() {
       <div class="field"><label for="w-zone">Zona</label><select id="w-zone" data-f="waitForm.zone"><option value="">Qualquer</option>${S.layout.zones.map(z => `<option value="${esc(z.id)}" ${wf.zone === z.id ? "selected" : ""}>${esc(z.name)}</option>`).join("")}</select></div></div>
     <div class="field"><label for="w-notes">Notas</label><input id="w-notes" data-f="waitForm.notes" value="${esc(wf.notes)}" placeholder="Opcional"></div>
     <div class="row-btns"><button class="btn sm" data-act="w-add" type="button">Adicionar à lista</button></div></div>`;
+}
+
+/* ---------- Seat plan with names (PDF, A4 landscape) ---------- */
+function hslRgb(h, s, l) { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return [255 * f(0), 255 * f(8), 255 * f(4)].map(Math.round); }
+const mix = (c, w) => c.map(v => Math.round(v * (1 - w) + 255 * w));
+async function planPdf(btn) {
+  const ev = curEvent(); if (!ev) return;
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "A gerar…";
+  try {
+    await loadScript(LIB.pdf);
+    const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape", compress: true });
+    const W = 297, H = 210, M = 10, INK = [28, 25, 34], MUTED = [106, 100, 116], LINE = [200, 196, 206], GREEN = [46, 122, 77];
+    const T = (str, x, y, o) => doc.text(Array.isArray(str) ? str.map(pdfText) : pdfText(str), x, y, o);
+    const font = (size, style, color) => { doc.setFont("helvetica", style || "normal"); doc.setFontSize(size); doc.setTextColor(...(color || INK)); };
+    const fit = (txt, w) => { let t = pdfText(txt); if (doc.getTextWidth(t) <= w) return t; while (t.length > 1 && doc.getTextWidth(t + "…") > w) t = t.slice(0, -1); return t + "…"; };
+    // header
+    font(8, "bold", [154, 29, 60]); T(ORG.toUpperCase(), M, M + 3, { charSpace: 0.4 });
+    font(15, "bold"); T(fit(ev.name, 170), M, M + 10);
+    font(9, "normal", MUTED); T(fmtDate(ev.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (ev.time ? " · " + ev.time : ""), M, M + 15);
+    const booked = S.bookings.reduce((a, b) => a + (b.seats || []).length, 0), inn = S.bookings.reduce((a, b) => a + enteredCount(b), 0);
+    font(9, "bold"); T("Planta da sala", W - M, M + 3, { align: "right" });
+    font(8, "normal", MUTED); T(`${booked} lugares reservados · ${S.bookings.length} reservas · ${inn} entradas`, W - M, M + 8, { align: "right" }); T("Gerada em " + dt(new Date().toISOString()), W - M, M + 12.5, { align: "right" });
+    // geometry
+    const zones = S.layout.zones, maxSlots = Math.max(...zones.flatMap(z => z.rowsArr.map(r => r.slots.length))), nRows = zones.reduce((a, z) => a + z.rowsArr.length, 0);
+    const rl = 7, gx = 0.8, top = M + 22, stageH = 7, zoneH = 6;
+    const cw = Math.min(12.5, (W - 2 * M - 2 * rl - gx * (maxSlots - 1)) / maxSlots);
+    const rowH = Math.min(13, (H - top - stageH - 4 - zones.length * zoneH - 8) / nRows), seatH = rowH * 0.5, stripH = rowH * 0.36;
+    const gridW = maxSlots * cw + (maxSlots - 1) * gx, x0 = (W - gridW) / 2;
+    let y = top;
+    doc.setFillColor(...INK); doc.roundedRect(x0 + gridW * 0.2, y, gridW * 0.6, stageH - 2, 1.5, 1.5, "F");
+    font(8, "bold", [255, 255, 255]); T("PALCO", W / 2, y + 3.4, { align: "center", charSpace: 2 }); y += stageH + 2;
+    for (const z of zones) {
+      font(8, "bold", MUTED); T(z.name.toUpperCase(), W / 2, y + 3.5, { align: "center", charSpace: 0.6 });
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.setLineDashPattern([1, 1], 0); doc.line(x0, y + 2.5, W / 2 - 14, y + 2.5); doc.line(W / 2 + 14, y + 2.5, x0 + gridW, y + 2.5); doc.setLineDashPattern([], 0);
+      y += zoneH;
+      for (const r of z.rowsArr) {
+        const off = (maxSlots - r.slots.length) / 2 * (cw + gx), sx = (pos) => x0 + off + pos * (cw + gx);
+        font(8, "bold", MUTED); T(r.label, x0 + off - 3.5, y + seatH * 0.68, { align: "center" }); T(r.label, x0 + off + r.slots.length * (cw + gx) - gx + 3.5, y + seatH * 0.68, { align: "center" });
+        r.slots.forEach((n, pos) => {
+          if (n == null) return;
+          const id = `${z.id}-${r.label}-${n}`, bid = S.seatOwner.get(id), b = bid && S.bookings.find(x => x.id === bid), x = sx(pos);
+          if (b) { const c = seatIn(b, id) ? GREEN : hslRgb(bookingHue(b.id), 52, 42); doc.setFillColor(...c); doc.setDrawColor(...c); doc.roundedRect(x, y, cw, seatH, 1, 1, "FD"); font(Math.min(7, cw * 0.62), "bold", [255, 255, 255]); T(initials(b.name), x + cw / 2, y + seatH * 0.66, { align: "center" }); }
+          else { const bl = blockedSet().has(id); doc.setFillColor(...(bl ? [225, 222, 230] : [255, 255, 255])); doc.setDrawColor(...LINE); doc.setLineWidth(0.25); doc.roundedRect(x, y, cw, seatH, 1, 1, "FD"); font(Math.min(6.5, cw * 0.55), "normal", MUTED); T(pad(n), x + cw / 2, y + seatH * 0.66, { align: "center" }); }
+        });
+        for (const run of rowRuns(z, r)) {
+          const b = S.bookings.find(x => x.id === run.bid), n = run.ids.length, x = sx(run.start), w = n * cw + (n - 1) * gx, sy = y + seatH + 0.6;
+          const base = run.ids.every(id => seatIn(b, id)) ? GREEN : hslRgb(bookingHue(b.id), 52, 42);
+          doc.setFillColor(...mix(base, 0.84)); doc.rect(x, sy, w, stripH, "F"); doc.setFillColor(...base); doc.rect(x, sy, 0.8, stripH, "F");
+          font(Math.min(7, stripH * 2.2), "bold", INK); T(fit(n >= 3 ? b.name : n === 2 ? shortName(b.name) : initials(b.name), w - 2), x + 1.6, sy + stripH * 0.72);
+        }
+        y += rowH;
+      }
+    }
+    font(7, "normal", MUTED); T("Cor = reserva · verde = já entrou · iniciais nos lugares; nomes completos na lista por fila (página seguinte).", M, H - 6);
+    // list by row
+    doc.addPage("a4", "landscape"); y = M + 4;
+    font(13, "bold"); T("Lista por fila", M, y); font(8, "normal", MUTED); T(ev.name + " · " + fmtDate(ev.date, { day: "numeric", month: "long", year: "numeric" }), W - M, y, { align: "right" }); y += 7;
+    const colW = (W - 2 * M - 8) / 2; let col = 0, cx = M, colTop = y;
+    const nextCol = () => { if (col === 0) { col = 1; cx = M + colW + 8; y = colTop; } else { doc.addPage("a4", "landscape"); col = 0; cx = M; y = M + 4; colTop = y; } };
+    for (const zd of rowListData()) {
+      if (!zd.rows.length) continue;
+      if (y + 12 > H - 10) nextCol();
+      font(9, "bold", [154, 29, 60]); T(zd.zone.name.toUpperCase(), cx, y + 3); y += 6;
+      for (const r of zd.rows) for (const [i, it] of r.items.entries()) {
+        if (y + 5.5 > H - 10) nextCol();
+        const c = it.allIn ? GREEN : hslRgb(bookingHue(it.b.id), 52, 42);
+        if (i === 0) { font(9, "bold"); T(r.label, cx + 2, y + 3.6); }
+        doc.setFillColor(...c); doc.rect(cx + 8, y + 1, 2.6, 2.6, "F");
+        font(9, "normal"); T(fit(it.b.name, colW - 52), cx + 12.5, y + 3.6);
+        font(8.5, "normal", MUTED); T(it.seats + (it.allIn ? "  entrou" : ""), cx + colW, y + 3.6, { align: "right" });
+        doc.setDrawColor(...[230, 227, 234]); doc.setLineWidth(0.15); doc.line(cx, y + 5.2, cx + colW, y + 5.2);
+        y += 5.6;
+      }
+      y += 2;
+    }
+    const pages = doc.getNumberOfPages();
+    for (let i = 1; i <= pages; i++) { doc.setPage(i); font(7, "normal", MUTED); T(`Bilheteira ${ORG} · ${ev.name}`, M, H - 3); T(`Página ${i} de ${pages}`, W - M, H - 3, { align: "right" }); }
+    doc.save(`planta-${slugify(ev.name)}-${ev.date}.pdf`);
+    toast("Planta com nomes guardada em PDF na pasta de transferências.");
+  } catch (e) { console.error(e); toast(e && e.message === "load" ? "Não foi possível carregar o gerador de PDF. Verifique a ligação e tente de novo." : "Não foi possível gerar a planta em PDF."); }
+  if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
 }
 
 function exportEventPayments() {
